@@ -9,6 +9,9 @@ erp_static/mock/api/data/erp_api/*
 erp_static/mock/api/data/erp_api/supplier/*
 !erp_static/mock/api/data/erp_api/supplier/delete_sku.json
 !erp_static/mock/api/data/erp_api/supplier/search_sku_purchase_price.json
+!erp_static/mock/api/data/erp_api/supplier/sync_all_sku.json
+!erp_static/mock/api/data/erp_api/supplier/query_sync_all_sku_task.json
+!erp_static/mock/api/data/erp_api/supplier/stop_sync_all_sku_task.json
 .DS_Store
 *.py[cod]
 *$py.class

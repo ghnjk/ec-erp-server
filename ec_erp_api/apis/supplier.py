@@ -7,13 +7,18 @@
 """
 import copy
 import datetime
-import time
 from ec_erp_api.common.api_core import api_post_request
 from ec_erp_api.common import request_util, response_util, request_context
 from flask import (
     Blueprint
 )
 from ec_erp_api.common.seller_util import build_seller_client
+from ec_erp_api.business.sync_sku_task import (
+    SyncTaskError,
+    get_task_status,
+    start_sync_task,
+    stop_sync_task,
+)
 from ec.seller_client import StockMoveItem
 from ec_erp_api.models.mysql_backend import PurchaseOrder, SkuDto, SkuPurchasePriceDto, SupplierDto, DtoUtil
 
@@ -417,26 +422,37 @@ def sync_sku():
 @supplier_apis.route('/sync_all_sku', methods=["POST"])
 @api_post_request()
 def sync_all_sku():
-    # 同步策略：仅显式更新 inventory / erp_sku_* / avg_sell_quantity /
-    # inventory_support_days；sku 分组、商品名、采购单位、打包尺寸、海运中数量保留旧值。
+    # 异步启动独立同步进程，进度写入 cookies/sync_all_sku_task_{project}.json。
     if not request_context.validate_user_permission(request_context.PMS_SUPPLIER):
         return response_util.pack_error_response(1008, "权限不足")
-    backend = request_context.get_backend()
-    _, sku_list = backend.search_sku(sku_group=None, sku_name=None, sku=None, offset=0, limit=10000)
-    seller = build_seller_client()
-    update_count = 0
-    fail_count = 0
-    for item in sku_list:
-        if not _sync_sku_erp_fields(item, seller):
-            print(f"cannot found sku {item.sku} in sku manager.")
-            fail_count += 1
-            continue
-        backend.store_sku(item)
-        update_count += 1
-        time.sleep(0.3)
-    return response_util.pack_response({
-        "update_count": update_count,
-        "fail_count": fail_count
+    try:
+        task = start_sync_task(request_context.get_current_project_id())
+    except SyncTaskError as e:
+        return response_util.pack_error_response(1004, str(e))
+    return response_util.pack_json_response({
+        "task": task
+    })
+
+
+@supplier_apis.route('/query_sync_all_sku_task', methods=["POST"])
+@api_post_request()
+def query_sync_all_sku_task():
+    if not request_context.validate_user_permission(request_context.PMS_SUPPLIER):
+        return response_util.pack_error_response(1008, "权限不足")
+    task = get_task_status(request_context.get_current_project_id())
+    return response_util.pack_json_response({
+        "task": task
+    })
+
+
+@supplier_apis.route('/stop_sync_all_sku_task', methods=["POST"])
+@api_post_request()
+def stop_sync_all_sku_task():
+    if not request_context.validate_user_permission(request_context.PMS_SUPPLIER):
+        return response_util.pack_error_response(1008, "权限不足")
+    task = stop_sync_task(request_context.get_current_project_id())
+    return response_util.pack_json_response({
+        "task": task
     })
 
 

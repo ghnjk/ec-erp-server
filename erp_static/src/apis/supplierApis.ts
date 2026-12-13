@@ -42,8 +42,45 @@ export const addSku = (req: any) => {
 export const deleteSku = (req: IDeleteSkuReq) => {
   return request.post<IDeleteSkuReq, Record<string, never>>('/erp_api/supplier/delete_sku', req);
 };
+
+export type SyncSkuTaskStatus =
+  | 'idle'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'success'
+  | 'failed'
+  | 'stopped'
+  | 'interrupted';
+
+/* eslint-disable camelcase */
+export interface ISyncSkuTask {
+  project_id: string;
+  status: SyncSkuTaskStatus;
+  pid: number;
+  process_name: string;
+  start_time: string;
+  end_time: string;
+  total: number;
+  success_count: number;
+  fail_count: number;
+  pending_count: number;
+  progress: number;
+  current_sku: string;
+  message: string;
+}
+/* eslint-enable camelcase */
+
 export const syncAllSku = () => {
-  return request.post<any, any>('/erp_api/supplier/sync_all_sku', {});
+  return request.post<any, { task: ISyncSkuTask }>('/erp_api/supplier/sync_all_sku', {});
+};
+
+export const querySyncAllSkuTask = () => {
+  return request.post<any, { task: ISyncSkuTask }>('/erp_api/supplier/query_sync_all_sku_task', {}, { silent: true });
+};
+
+export const stopSyncAllSkuTask = () => {
+  return request.post<any, { task: ISyncSkuTask }>('/erp_api/supplier/stop_sync_all_sku_task', {});
 };
 
 /* eslint-disable camelcase */

@@ -1,0 +1,22 @@
+{
+  "data": {
+    "task": {
+      "project_id": "philipine",
+      "status": "running",
+      "pid": 12345,
+      "process_name": "sync_all_sku_worker.py",
+      "start_time": "2026-12-13 10:00:00",
+      "end_time": "",
+      "total": 1200,
+      "success_count": 0,
+      "fail_count": 0,
+      "pending_count": 1200,
+      "progress": 0,
+      "current_sku": "",
+      "message": "同步任务启动中"
+    }
+  },
+  "result": 0,
+  "resultMsg": "success",
+  "traceId": 1780000000101
+}

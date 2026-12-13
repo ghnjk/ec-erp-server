@@ -36,7 +36,7 @@ specs:
     blueprint: system_apis
     url_prefix: /erp_api/system
     permission: 无需权限校验（仅登录态）
-    routes_count: 4
+    routes_count: 5
     key_files:
       - ec_erp_api/apis/system.py
 
@@ -47,7 +47,7 @@ specs:
     blueprint: supplier_apis
     url_prefix: /erp_api/supplier
     permission: PMS_SUPPLIER (supply)
-    routes_count: 10
+    routes_count: 18
     purchase_order_states:
       - 草稿
       - 供应商捡货中
@@ -158,7 +158,7 @@ specs:
   - id: auto_sync_tools
     title: 自动同步任务规约
     file: auto_sync_tools_spec.md
-    summary: 6 个定时同步脚本（订单预热/退单入库/SKU 主数据/订单 ES/店铺统计 ES/SKU 库存），含 crontab 部署建议。
+    summary: 7 个定时/后台同步脚本（订单预热/退单入库/SKU 主数据/订单 ES/店铺统计 ES/SKU 库存/异步库存 worker），含 crontab 部署建议。
     scripts:
       - auto_preload_order.py
       - auto_return_refund_order_to_warehouse.py
@@ -166,8 +166,10 @@ specs:
       - sync_order_to_es.py
       - sync_shop_statics_to_es.py
       - sync_sku_inventory.py
+      - sync_all_sku_worker.py
     key_files:
       - auto_sync_tools/
+      - ec_erp_api/business/sku_inventory_sync.py
 
   - id: common_utilities
     title: 公共工具与装饰器规约
@@ -242,10 +244,10 @@ loggers:
 
 apis:
   spec: apis/spec.md
-  total_count: 28
+  total_count: 37
   by_module:
-    system: 4
-    supplier: 10
+    system: 5
+    supplier: 18
     warehouse: 7
     sale: 7
   routes:
@@ -262,7 +264,11 @@ apis:
       - path: /erp_api/system/get_backend_erp_status
         design: apis/design/system/get_backend_erp_status.md
         handler: ec_erp_api/apis/system.py:get_backend_erp_status
+      - path: /erp_api/system/up_seller_manual_login
+        design: apis/design/system/up_seller_manual_login.md
+        handler: ec_erp_api/apis/system.py:up_seller_manual_login
     supplier:
+      # 实际实现 18 个路由；此列表仅登记已补充 design 文档的接口
       - path: /erp_api/supplier/search_supplier
         design: apis/design/supplier/search_supplier.md
         handler: ec_erp_api/apis/supplier.py:search_supplier
@@ -278,6 +284,12 @@ apis:
       - path: /erp_api/supplier/sync_all_sku
         design: apis/design/supplier/sync_all_sku.md
         handler: ec_erp_api/apis/supplier.py:sync_all_sku
+      - path: /erp_api/supplier/query_sync_all_sku_task
+        design: apis/design/supplier/query_sync_all_sku_task.md
+        handler: ec_erp_api/apis/supplier.py:query_sync_all_sku_task
+      - path: /erp_api/supplier/stop_sync_all_sku_task
+        design: apis/design/supplier/stop_sync_all_sku_task.md
+        handler: ec_erp_api/apis/supplier.py:stop_sync_all_sku_task
       - path: /erp_api/supplier/search_sku_purchase_price
         design: apis/design/supplier/search_sku_purchase_price.md
         handler: ec_erp_api/apis/supplier.py:search_sku_purchase_price

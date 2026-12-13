@@ -35,6 +35,18 @@ const apiList = [
     method: 'post',
   },
   {
+    url: '/erp_api/supplier/sync_all_sku',
+    method: 'post',
+  },
+  {
+    url: '/erp_api/supplier/query_sync_all_sku_task',
+    method: 'post',
+  },
+  {
+    url: '/erp_api/supplier/stop_sync_all_sku_task',
+    method: 'post',
+  },
+  {
     url: '/erp_api/supplier/search_sku_purchase_price',
     method: 'post',
   },

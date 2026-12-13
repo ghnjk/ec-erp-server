@@ -136,11 +136,11 @@ def <action>():
 
 | 模块 | 接口数 | 设计文档 |
 | ---- | ------ | -------- |
-| system | 4 | [design/system/](./design/system/) |
-| supplier | 10 | [design/supplier/](./design/supplier/) |
+| system | 5 | [design/system/](./design/system/) |
+| supplier | 18 | [design/supplier/](./design/supplier/) |
 | warehouse | 7 | [design/warehouse/](./design/warehouse/) |
 | sale | 7 | [design/sale/](./design/sale/) |
-| **合计** | **28** | - |
+| **合计** | **37** | - |
 
 完整接口列表见 [config.yaml](../config.yaml) 中的 `apis.routes` 节，以及各模块对应的 spec 文档：
 

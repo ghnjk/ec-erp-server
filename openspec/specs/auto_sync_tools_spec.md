@@ -6,7 +6,7 @@
 
 目录：[auto_sync_tools/](../../auto_sync_tools/)
 
-## 脚本清单（6 个）
+## 脚本清单（7 个）
 
 | 脚本 | 主要用途 | 同步目标 | 多 project |
 | ---- | -------- | -------- | ---------- |
@@ -16,6 +16,7 @@
 | `sync_order_to_es.py` | 同步 SKU 销售估算到 ES + MySQL | ES + MySQL（philipine 写死） | 否 |
 | `sync_shop_statics_to_es.py` | 同步店铺销售统计到 ES + 本地 JSON | ES + 本地 JSON | 否 |
 | `sync_sku_inventory.py` | 通过统一 SellerClient（BigSeller / UpSeller）同步 SKU 库存到 MySQL | MySQL | 通过 `sync_tool_project_id` 切换 |
+| `sync_all_sku_worker.py` | Web 端“同步所有库存”异步任务进程，逐 SKU 同步并写状态 JSON | MySQL + 状态 JSON | 通过 `--project-id` 传入 |
 
 ## 各脚本规约
 
@@ -91,6 +92,7 @@
 ### 6. `sync_sku_inventory.py`
 
 - 入口：`sync_sku_inventory()`
+- 共享逻辑：单条 SKU 同步已抽取到 [ec_erp_api/business/sku_inventory_sync.py](../../ec_erp_api/business/sku_inventory_sync.py)，本脚本与 `sync_all_sku_worker.py` 共用
 - 流程：
   1. `build_backend(config.get("sync_tool_project_id", "philipine"))` 获取后端
   2. `build_seller_client()` 获取统一 `SellerClient`（自动选 BigSeller / UpSeller）
@@ -113,6 +115,20 @@
 - UpSeller 兜底：任一天抓取失败时本轮不使用本地统计，继续同步库存并保留 DB 历史 `avg_sell_quantity`
 - 体积字段：脚本不修改 `Fsku_pack_length / Fsku_pack_width / Fsku_pack_height`（与 `add-sku-pack-volume` 约束一致，复用 ORM 实例自动保留）
 - 日志：`print`
+
+### 7. `sync_all_sku_worker.py`
+
+- 入口：`main()`；参数 `--project-id`、`--status-file`
+- 启动方：`/erp_api/supplier/sync_all_sku` 通过 `subprocess.Popen(..., start_new_session=True)` 启动
+- 流程：
+  1. 注册 SIGTERM/SIGINT，置 `stop_requested`
+  2. 写 `running` 状态并记录 `pid`
+  3. `build_backend(project_id)` 查询 SKU，`build_seller_client()` 登录 ERP
+  4. 调用 `sku_inventory_sync` 的共享函数加载销量缓存/海运库存，逐 SKU 同步
+  5. 每个 SKU 后原子更新 `cookies/sync_all_sku_task_<project>.json`（成功/失败/待同步/进度/当前 SKU）
+  6. 正常结束写 `success`；收到停止信号写 `stopped`；异常写 `failed`
+- 状态文件：[ec_erp_api/business/sync_sku_task.py](../../ec_erp_api/business/sync_sku_task.py) 负责读写与进程校验
+- 日志：stdout/stderr 由启动方重定向到 `logs/sync_all_sku_task_<project>.log`
 
 ## 部署与定时任务
 

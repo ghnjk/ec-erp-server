@@ -45,7 +45,19 @@
                 />
               </t-space>
               <t-space size="small" style="align-items: center; margin-left: 30px">
-                <t-button theme="default" variant="text" @click="onSyncAllSku">同步所有库存</t-button>
+                <template v-if="isSyncRunning">
+                  <t-progress class="sync-progress-bar" theme="plump" :percentage="syncTask.progress" :label="false" />
+                  <span class="sync-progress-text">
+                    {{ syncTask.progress }}%（成功 {{ syncTask.success_count }} / 失败 {{ syncTask.fail_count }} /
+                    待同步 {{ syncTask.pending_count }}）
+                  </span>
+                  <t-popconfirm content="确认停止同步所有库存？" theme="danger" @confirm="onStopSyncAllSku">
+                    <t-button theme="danger" variant="outline" :loading="stopSyncLoading">停止同步</t-button>
+                  </t-popconfirm>
+                </template>
+                <t-button v-else theme="default" variant="text" :loading="startSyncLoading" @click="onSyncAllSku">
+                  同步所有库存
+                </t-button>
               </t-space>
             </t-form-item>
           </t-form>
@@ -329,18 +341,21 @@ export default {
 };
 </script>
 <script lang="ts" setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { MessagePlugin, InputNumber, Input, TableProps } from 'tdesign-vue-next';
 import {
   saveSku,
   searchSku,
   syncAllSku,
+  querySyncAllSkuTask,
+  stopSyncAllSkuTask,
   addSku,
   deleteSku,
   checkSkuInErp,
   importSkuManualFields,
   syncSku,
 } from '@/apis/supplierApis';
+import type { ISyncSkuTask } from '@/apis/supplierApis';
 import { getLoginUserInfo } from '@/apis/sysApis';
 import { getProjectLabel } from '@/constants/project';
 import {
@@ -622,6 +637,10 @@ const onConfirmColumnSetting = () => {
 onMounted(() => {
   onSearchSku();
   loadSkuInfo();
+  refreshSyncTask();
+});
+onBeforeUnmount(() => {
+  stopSyncPolling();
 });
 const sortTableChange: TableProps['onSortChange'] = (val) => {
   sortTable.value = val;
@@ -685,16 +704,115 @@ const onDeleteSku = async () => {
     deleteSkuDialog.value.loading = false;
   }
 };
-const onSyncAllSku = async () => {
-  skuTableLoading.value = true;
+const SYNC_POLL_INTERVAL_MS = 2000;
+const emptySyncTask = (): ISyncSkuTask => ({
+  project_id: '',
+  status: 'idle',
+  pid: 0,
+  process_name: '',
+  start_time: '',
+  end_time: '',
+  total: 0,
+  success_count: 0,
+  fail_count: 0,
+  pending_count: 0,
+  progress: 0,
+  current_sku: '',
+  message: '',
+});
+const syncTask = ref<ISyncSkuTask>(emptySyncTask());
+const syncPollTimer = ref<ReturnType<typeof setTimeout> | null>(null);
+const startSyncLoading = ref(false);
+const stopSyncLoading = ref(false);
+const isSyncRunning = computed(() => ['starting', 'running', 'stopping'].includes(syncTask.value.status));
+
+function isSyncPendingStatus(status: string) {
+  return ['starting', 'running', 'stopping'].includes(status);
+}
+
+function stopSyncPolling() {
+  if (syncPollTimer.value !== null) {
+    clearTimeout(syncPollTimer.value);
+    syncPollTimer.value = null;
+  }
+}
+
+function scheduleSyncPolling() {
+  stopSyncPolling();
+  syncPollTimer.value = setTimeout(refreshSyncTask, SYNC_POLL_INTERVAL_MS);
+}
+
+function notifySyncFinished(task: ISyncSkuTask) {
+  if (task.status === 'success') {
+    MessagePlugin.success(`同步完成：成功 ${task.success_count}，失败 ${task.fail_count}`);
+  } else if (task.status === 'stopped') {
+    MessagePlugin.warning(
+      `同步已停止：成功 ${task.success_count}，失败 ${task.fail_count}，待同步 ${task.pending_count}`,
+    );
+  } else if (task.status === 'failed' || task.status === 'interrupted') {
+    MessagePlugin.error(task.message || `同步任务异常结束：成功 ${task.success_count}，失败 ${task.fail_count}`);
+  }
+}
+
+async function refreshSyncTask() {
+  const wasRunning = isSyncRunning.value;
   try {
-    const { update_count: updateCount } = await syncAllSku();
-    await MessagePlugin.success(`成功同步${updateCount}个sku`);
+    const { task } = await querySyncAllSkuTask();
+    syncTask.value = task;
+    if (isSyncPendingStatus(task.status)) {
+      scheduleSyncPolling();
+      return;
+    }
+    stopSyncPolling();
+    if (wasRunning) {
+      await onSearchSku();
+      await reloadSkuInfo();
+      notifySyncFinished(task);
+    }
   } catch (e) {
     console.error(e);
-    await MessagePlugin.error(`查询sku异常: ${e}`);
+    stopSyncPolling();
   }
-  skuTableLoading.value = false;
+}
+
+const onSyncAllSku = async () => {
+  if (startSyncLoading.value) return;
+  startSyncLoading.value = true;
+  try {
+    const { task } = await syncAllSku();
+    syncTask.value = task;
+    if (isSyncPendingStatus(task.status)) {
+      scheduleSyncPolling();
+    }
+    await MessagePlugin.success('同步任务已启动');
+  } catch (e) {
+    console.error(e);
+    // 请求拦截器已提示错误（例如任务已在进行中），刷新一次以同步其它页签启动的任务
+    await refreshSyncTask();
+  } finally {
+    startSyncLoading.value = false;
+  }
+};
+
+const onStopSyncAllSku = async () => {
+  if (stopSyncLoading.value) return;
+  stopSyncLoading.value = true;
+  try {
+    const { task } = await stopSyncAllSkuTask();
+    syncTask.value = task;
+    stopSyncPolling();
+    await onSearchSku();
+    await reloadSkuInfo();
+    if (isSyncPendingStatus(task.status)) {
+      scheduleSyncPolling();
+    } else {
+      await MessagePlugin.warning('同步任务已停止');
+    }
+  } catch (e) {
+    console.error(e);
+  } finally {
+    stopSyncLoading.value = false;
+  }
 };
 const onSearchSku = async () => {
   const req = {
@@ -976,6 +1094,15 @@ const onConfirmImport = async () => {
 </script>
 
 <style lang="less" scoped>
+.sync-progress-bar {
+  width: 120px;
+}
+
+.sync-progress-text {
+  white-space: nowrap;
+  color: var(--td-text-color-secondary);
+}
+
 .delete-sku-info {
   display: flex;
   gap: 16px;

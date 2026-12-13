@@ -9,7 +9,9 @@ Supplier 模块提供供应商管理、SKU 主数据管理、SKU 采购价格、
 - url_prefix：`/erp_api/supplier`
 - 权限：`PMS_SUPPLIER` (`"supply"`)，管理员放行
 
-## 接口清单（11 个）
+## 接口清单（18 个）
+
+> 注：下表登记已有 design 文档的接口。`add_supplier`、`delete_supplier`、`check_sku_in_erp`、`import_sku_manual_fields`、`sync_sku` 暂未单独建立 design 文档。
 
 每个接口的详细字段、示例与 Change-Log 见 [apis/design/supplier/](./apis/design/supplier/)。接口规约与变更管理流程见 [apis/spec.md](./apis/spec.md)。
 
@@ -21,6 +23,8 @@ Supplier 模块提供供应商管理、SKU 主数据管理、SKU 采购价格、
 | `/erp_api/supplier/add_sku` | `add_sku` | t_sku_info | [add_sku.md](./apis/design/supplier/add_sku.md) |
 | `/erp_api/supplier/delete_sku` | `delete_sku` | t_sku_info | [delete_sku.md](./apis/design/supplier/delete_sku.md) |
 | `/erp_api/supplier/sync_all_sku` | `sync_all_sku` | t_sku_info | [sync_all_sku.md](./apis/design/supplier/sync_all_sku.md) |
+| `/erp_api/supplier/query_sync_all_sku_task` | `query_sync_all_sku_task` | — | [query_sync_all_sku_task.md](./apis/design/supplier/query_sync_all_sku_task.md) |
+| `/erp_api/supplier/stop_sync_all_sku_task` | `stop_sync_all_sku_task` | — | [stop_sync_all_sku_task.md](./apis/design/supplier/stop_sync_all_sku_task.md) |
 | `/erp_api/supplier/search_sku_purchase_price` | `search_sku_purchase_price` | t_sku_purchase_price | [search_sku_purchase_price.md](./apis/design/supplier/search_sku_purchase_price.md) |
 | `/erp_api/supplier/query_sku_purchase_price` | `query_sku_purchase_price` | t_sku_purchase_price | [query_sku_purchase_price.md](./apis/design/supplier/query_sku_purchase_price.md) |
 | `/erp_api/supplier/search_purchase_order` | `search_purchase_order` | t_purchase_order | [search_purchase_order.md](./apis/design/supplier/search_purchase_order.md) |
@@ -73,8 +77,21 @@ Supplier 模块提供供应商管理、SKU 主数据管理、SKU 采购价格、
 ### 6. `sync_all_sku`
 
 - 参数：无
-- 业务：触发全量同步本地 SKU 主数据库（依赖 BigSellerClient + SkuManager）
-- 返回：`pack_response({update_count, fail_count})`
+- 业务：异步启动独立 worker 进程，逐个同步当前项目所有 SKU 的库存/销量/ERP 信息；状态写入 `cookies/sync_all_sku_task_<project_id>.json`
+- 返回：`pack_response({task})`
+- 错误码：`1004` 任务已在进行中
+
+### 6.1 `query_sync_all_sku_task`
+
+- 参数：无
+- 业务：读取状态 JSON；若状态为运行中但进程已退出，自动降级为 `interrupted`
+- 返回：`pack_response({task})`
+
+### 6.2 `stop_sync_all_sku_task`
+
+- 参数：无
+- 业务：校验 PID 且命令行包含 `sync_all_sku_worker.py` 后，SIGTERM（5s 后 SIGKILL）进程组；进程不存在时只更新 JSON
+- 返回：`pack_response({task})`
 
 ## SKU 逻辑删除要求
 
@@ -139,7 +156,7 @@ Supplier 模块提供供应商管理、SKU 主数据管理、SKU 采购价格、
 
 #### Scenario: 同步前后体积保持
 - **GIVEN** 数据库中某 SKU 的体积为 30、20、15
-- **WHEN** 触发 `/erp_api/supplier/sync_all_sku`
+- **WHEN** 通过 `/erp_api/supplier/sync_all_sku` 启动同步任务并等待其成功结束
 - **THEN** 同步完成后该 SKU 的体积 SHALL 仍为 30、20、15。
 
 ### Requirement: SKU 相关接口文档必须同步更新
@@ -240,7 +257,8 @@ flowchart LR
 
 ## 与 BigSeller 的交互
 
-- `save_sku`、`add_sku`、`sync_all_sku` 通过 `big_seller_util.build_big_seller_client()` 获取 `BigSellerClient` 单例（300s 缓存，超时重新登录）
+- `save_sku`、`add_sku` 通过 `big_seller_util.build_big_seller_client()` 获取 `BigSellerClient` 单例（300s 缓存，超时重新登录）
+- `sync_all_sku` 由独立 worker 进程执行，通过 `seller_util.build_seller_client()` 按 `use_up_seller` 自动选择 BigSeller/UpSeller
 - `submit_purchase_order_and_next_step` 在 `order_type==2` 状态推进到入库时调用 `add_stock_to_erp`、出库时调用 BigSeller 库存出库
 
 ## 注意事项
